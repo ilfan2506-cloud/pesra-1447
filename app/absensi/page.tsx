@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Layout from "@/app/components/Layout";
 import { supabase } from "@/lib/supabase";
 
 const TANGGAL_LIBUR = ["2026-02-27", "2026-03-06", "2026-03-13"];
@@ -21,6 +22,7 @@ type Kelompok = {
 type Santri = {
   id: number;
   nama_lengkap: string;
+  id_kelompok: number;
 };
 
 type AttendanceStatus = "" | "hadir" | "izin" | "sakit" | "alfa";
@@ -206,6 +208,7 @@ export default function AbsensiPage() {
       return;
     }
 
+    const currentRole = role;
     let isActive = true;
 
     async function loadSantri() {
@@ -213,24 +216,33 @@ export default function AbsensiPage() {
       setPageError("");
 
       try {
-        const { data, error } = await supabase
-          .from("santri")
-          .select("*")
-          .eq("id_kelompok", groupId);
+        const response = await fetch("/api/santri", {
+          headers: { "x-user-role": currentRole },
+        });
 
         if (!isActive) {
           return;
         }
 
-        if (error) {
-          console.error(error);
-          setPageError(error.message);
+        if (!response.ok) {
+          const errorBody: unknown = await response.json();
+          const message =
+            typeof errorBody === "object" &&
+            errorBody !== null &&
+            "error" in errorBody &&
+            typeof errorBody.error === "string"
+              ? errorBody.error
+              : "Gagal memuat data santri.";
+          setPageError(message);
           setSantri([]);
           setAttendance({});
           return;
         }
 
-        const students = (data ?? []) as Santri[];
+        const scopedStudents = (await response.json()) as Santri[];
+        const students = scopedStudents.filter(
+          (student) => student.id_kelompok === groupId,
+        );
         const initialAttendance: Record<number, AttendanceDraft> = {};
 
         for (const student of students) {
@@ -332,22 +344,29 @@ export default function AbsensiPage() {
   );
 
   return (
-    <main className="min-h-screen bg-gray-50">
-      <header className="border-b border-gray-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-5 sm:px-6 lg:px-8">
+    <Layout role={role}>
+      <main className="mx-auto w-full max-w-6xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-sm font-semibold text-amber-600">Kehadiran</p>
+            <h1 className="mt-1 text-2xl font-extrabold text-emerald-950">
+              Absensi Santri
+            </h1>
+            <p className="mt-1 text-sm text-gray-600">
+              Pilih tanggal dan kelompok untuk mengisi kehadiran.
+            </p>
+          </div>
           <button
-            className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition hover:border-green-600 hover:text-green-700"
-            onClick={() => router.push("/dashboard")}
+            className="rounded-xl border border-emerald-200 bg-white px-4 py-2.5 text-sm font-bold text-emerald-900 transition hover:bg-emerald-50"
+            onClick={() => router.push("/absensi/progres")}
             type="button"
           >
-            Kembali ke Dashboard
+            Lihat Progres
           </button>
-          <h1 className="text-xl font-bold text-gray-900">Absensi Santri</h1>
         </div>
-      </header>
 
-      <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
-        <div className="mb-6 grid grid-cols-1 gap-4 rounded-xl bg-white p-5 shadow-sm sm:grid-cols-2">
+        <section>
+          <div className="grid grid-cols-1 gap-4 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm sm:grid-cols-2">
           <div>
             <label
               className="mb-1.5 block text-sm font-medium text-gray-700"
@@ -356,7 +375,7 @@ export default function AbsensiPage() {
               Tanggal
             </label>
             <input
-              className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-gray-900 outline-none focus:border-green-600 focus:ring-2 focus:ring-green-100"
+              className="w-full rounded-xl border border-gray-300 px-3 py-2.5 font-medium text-gray-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
               id="tanggal"
               max="2026-03-15"
               min="2026-02-23"
@@ -379,7 +398,7 @@ export default function AbsensiPage() {
               Kelompok
             </label>
             <select
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-gray-900 outline-none focus:border-green-600 focus:ring-2 focus:ring-green-100"
+              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 font-medium text-gray-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
               id="kelompok"
               onChange={(event) => {
                 setSelectedGroup(event.target.value);
@@ -412,21 +431,21 @@ export default function AbsensiPage() {
 
         {isHoliday ? (
           <div
-            className="rounded-xl border-2 border-red-300 bg-red-100 px-6 py-10 text-center text-2xl font-bold text-red-800 shadow-sm"
+            className="rounded-2xl border-2 border-red-300 bg-red-50 px-6 py-10 text-center text-2xl font-extrabold text-red-900 shadow-sm"
             role="alert"
           >
             Hari Libur - Absensi tidak bisa diisi (Jumat)
           </div>
         ) : selectedDate && selectedGroup ? (
-          <div className="rounded-xl bg-white p-5 shadow-sm">
-            <p className="mb-5 text-sm font-medium text-gray-700">
+          <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+            <p className="mb-5 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-950">
               Menampilkan {santri.length} santri - Kelompok{" "}
               {currentGroup?.nama ?? selectedGroup} - Tanggal {selectedDate}
             </p>
 
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-gray-200 text-left text-sm">
-                <thead className="bg-gray-50 text-xs uppercase text-gray-600">
+                <thead className="bg-emerald-50/80 text-xs uppercase text-emerald-950">
                   <tr>
                     <th className="px-4 py-3" scope="col">
                       No
@@ -442,7 +461,7 @@ export default function AbsensiPage() {
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100 text-gray-700">
+                <tbody className="divide-y divide-gray-100 text-gray-800">
                   {isLoadingSantri ? (
                     <tr>
                       <td className="px-4 py-8 text-center" colSpan={4}>
@@ -470,7 +489,7 @@ export default function AbsensiPage() {
                         <td className="min-w-40 px-4 py-3">
                           <select
                             aria-label={`Status ${student.nama_lengkap}`}
-                            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-900 outline-none focus:border-green-600 focus:ring-2 focus:ring-green-100"
+                            className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 font-medium text-gray-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
                             onChange={(event) =>
                               updateAttendance(
                                 student.id,
@@ -490,7 +509,7 @@ export default function AbsensiPage() {
                         <td className="min-w-64 px-4 py-3">
                           <input
                             aria-label={`Keterangan ${student.nama_lengkap}`}
-                            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-900 outline-none focus:border-green-600 focus:ring-2 focus:ring-green-100"
+                            className="w-full rounded-xl border border-gray-300 px-3 py-2 font-medium text-gray-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
                             onChange={(event) =>
                               updateAttendance(
                                 student.id,
@@ -510,7 +529,7 @@ export default function AbsensiPage() {
             </div>
 
             <button
-              className="mt-5 rounded-lg bg-[#16a34a] px-5 py-3 font-semibold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="mt-5 rounded-xl bg-emerald-700 px-5 py-3 font-bold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
               disabled={
                 isHoliday ||
                 isSaving ||
@@ -524,7 +543,8 @@ export default function AbsensiPage() {
             </button>
           </div>
         ) : null}
-      </section>
-    </main>
+        </section>
+      </main>
+    </Layout>
   );
 }

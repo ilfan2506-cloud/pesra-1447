@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import Layout from "@/app/components/Layout";
 import { supabase } from "@/lib/supabase";
 
 type FormValues = {
@@ -31,12 +32,13 @@ const initialForm: FormValues = {
 };
 
 const inputClassName =
-  "w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-gray-900 outline-none transition focus:border-green-600 focus:ring-2 focus:ring-green-100";
-const labelClassName = "mb-1.5 block text-sm font-medium text-gray-700";
+  "w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-gray-900 outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100";
+const labelClassName = "mb-1.5 block text-sm font-bold text-gray-800";
 
 export default function DaftarPage() {
   const router = useRouter();
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [userRole, setUserRole] = useState("Pengguna");
   const [form, setForm] = useState<FormValues>(initialForm);
   const [iuran, setIuran] = useState(0);
   const [kelompok, setKelompok] = useState<Kelompok[]>([]);
@@ -78,12 +80,29 @@ export default function DaftarPage() {
         return;
       }
 
-      if (!localStorage.getItem("pesra_user")) {
+      const storedUser = localStorage.getItem("pesra_user");
+      if (!storedUser) {
         router.replace("/login");
         return;
       }
 
-      setIsAuthenticated(true);
+      try {
+        const parsedUser: unknown = JSON.parse(storedUser);
+        if (
+          typeof parsedUser !== "object" ||
+          parsedUser === null ||
+          !("role" in parsedUser) ||
+          typeof parsedUser.role !== "string"
+        ) {
+          router.replace("/login");
+          return;
+        }
+
+        setUserRole(parsedUser.role);
+        setIsAuthenticated(true);
+      } catch {
+        router.replace("/login");
+      }
     }
 
     void checkAuthentication();
@@ -201,25 +220,20 @@ export default function DaftarPage() {
   }
 
   return (
-    <main className="min-h-screen bg-gray-50">
-      <header className="border-b border-gray-200 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center gap-4 px-4 py-5 sm:px-6">
-          <button
-            className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition hover:border-green-600 hover:text-green-700"
-            onClick={() => router.push("/dashboard")}
-            type="button"
-          >
-            Kembali ke Dashboard
-          </button>
-          <h1 className="text-xl font-bold text-gray-900">
+    <Layout role={userRole}>
+      <main className="mx-auto w-full max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+        <div>
+          <p className="text-sm font-semibold text-amber-600">Data santri</p>
+          <h1 className="mt-1 text-2xl font-extrabold text-emerald-950">
             Pendaftaran Santri
           </h1>
+          <p className="mt-1 text-sm text-gray-600">
+            Lengkapi informasi santri untuk mendaftarkan ke PESRA.
+          </p>
         </div>
-      </header>
 
-      <section className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
         <form
-          className="rounded-xl bg-white p-6 shadow-sm sm:p-8"
+          className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm sm:p-8"
           onSubmit={handleSubmit}
         >
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
@@ -388,21 +402,21 @@ export default function DaftarPage() {
             </div>
 
             <div className="flex items-end">
-              <p className="text-lg font-semibold text-gray-900">
+              <p className="rounded-xl bg-amber-50 px-4 py-3 text-lg font-extrabold text-amber-900">
                 Iuran: Rp {iuran.toLocaleString("id-ID")}
               </p>
             </div>
           </div>
 
           <button
-            className="mt-7 w-full rounded-lg bg-[#16a34a] px-5 py-3 font-semibold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+            className="mt-7 w-full rounded-xl bg-emerald-700 px-5 py-3 font-bold text-white shadow-sm transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
             disabled={isSubmitting}
             type="submit"
           >
             {isSubmitting ? "Mendaftarkan..." : "Daftarkan Santri"}
           </button>
         </form>
-      </section>
-    </main>
+      </main>
+    </Layout>
   );
 }

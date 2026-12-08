@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import Layout from "@/app/components/Layout";
 import { supabase } from "@/lib/supabase";
 
 const TANGGAL_LIBUR = ["2026-02-27", "2026-03-06", "2026-03-13"];
@@ -23,6 +24,7 @@ type Kelompok = {
 type Santri = {
   id: number;
   nama_lengkap: string;
+  id_kelompok: number;
 };
 
 type Absensi = {
@@ -307,6 +309,7 @@ export default function AbsensiProgressPage() {
       return;
     }
 
+    const currentRole = role;
     let isActive = true;
 
     async function loadProgress() {
@@ -315,24 +318,33 @@ export default function AbsensiProgressPage() {
       setPageError("");
 
       try {
-        const { data: santriData, error: santriError } = await supabase
-          .from("santri")
-          .select("*")
-          .eq("id_kelompok", groupId);
+        const santriResponse = await fetch("/api/santri", {
+          headers: { "x-user-role": currentRole },
+        });
 
         if (!isActive) {
           return;
         }
 
-        if (santriError) {
-          console.error(santriError);
-          setPageError(santriError.message);
+        if (!santriResponse.ok) {
+          const errorBody: unknown = await santriResponse.json();
+          const message =
+            typeof errorBody === "object" &&
+            errorBody !== null &&
+            "error" in errorBody &&
+            typeof errorBody.error === "string"
+              ? errorBody.error
+              : "Gagal memuat data santri.";
+          setPageError(message);
           setSantri([]);
           setAbsensi([]);
           return;
         }
 
-        const students = (santriData ?? []) as Santri[];
+        const scopedSantri = (await santriResponse.json()) as Santri[];
+        const students = scopedSantri.filter(
+          (student) => student.id_kelompok === groupId,
+        );
         setSantri(students);
 
         if (students.length === 0) {
@@ -392,33 +404,20 @@ export default function AbsensiProgressPage() {
   }
 
   return (
-    <main className="min-h-screen bg-gray-50">
-      <header className="border-b border-gray-200 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-6 lg:px-8">
-          <h1 className="text-xl font-bold text-gray-900">
+    <Layout role={role}>
+      <main className="mx-auto w-full max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+        <div>
+          <p className="text-sm font-semibold text-amber-600">Kehadiran</p>
+          <h1 className="mt-1 text-2xl font-extrabold text-emerald-950">
             Progres Absensi
           </h1>
-          <nav className="flex gap-2">
-            <button
-              className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition hover:border-green-600 hover:text-green-700"
-              onClick={() => router.push("/absensi")}
-              type="button"
-            >
-              Kembali ke Absensi
-            </button>
-            <button
-              className="rounded-lg bg-[#16a34a] px-4 py-2 text-sm font-semibold text-white transition hover:bg-green-700"
-              onClick={() => router.push("/dashboard")}
-              type="button"
-            >
-              Dashboard
-            </button>
-          </nav>
+          <p className="mt-1 text-sm text-gray-600">
+            Pantau rekap kehadiran santri berdasarkan kelompok dan periode.
+          </p>
         </div>
-      </header>
 
-      <section className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 gap-4 rounded-xl bg-white p-5 shadow-sm md:grid-cols-3">
+        <section>
+          <div className="grid grid-cols-1 gap-4 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm md:grid-cols-3">
           <div>
             <label
               className="mb-1.5 block text-sm font-medium text-gray-700"
@@ -427,7 +426,7 @@ export default function AbsensiProgressPage() {
               Kelompok
             </label>
             <select
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-gray-900 outline-none focus:border-green-600 focus:ring-2 focus:ring-green-100"
+              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 font-medium text-gray-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
               id="kelompok"
               onChange={(event) => {
                 setSelectedGroup(event.target.value);
@@ -458,7 +457,7 @@ export default function AbsensiProgressPage() {
               Tanggal mulai
             </label>
             <input
-              className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-gray-900 outline-none focus:border-green-600 focus:ring-2 focus:ring-green-100"
+              className="w-full rounded-xl border border-gray-300 px-3 py-2.5 font-medium text-gray-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
               id="tanggal-mulai"
               onChange={(event) => {
                 setTanggalMulai(event.target.value);
@@ -481,7 +480,7 @@ export default function AbsensiProgressPage() {
               Tanggal selesai
             </label>
             <input
-              className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-gray-900 outline-none focus:border-green-600 focus:ring-2 focus:ring-green-100"
+              className="w-full rounded-xl border border-gray-300 px-3 py-2.5 font-medium text-gray-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
               id="tanggal-selesai"
               onChange={(event) => {
                 setTanggalSelesai(event.target.value);
@@ -517,7 +516,7 @@ export default function AbsensiProgressPage() {
             { label: "Total Absensi Tercatat", value: absensi.length },
           ].map((card) => (
             <article
-              className="rounded-xl border-l-4 border-[#16a34a] bg-white p-5 shadow-sm"
+              className="rounded-2xl border-l-4 border-emerald-600 bg-white p-5 shadow-sm"
               key={card.label}
             >
               <p className="text-sm font-medium text-gray-600">{card.label}</p>
@@ -529,21 +528,21 @@ export default function AbsensiProgressPage() {
         </div>
 
         {isLoadingProgress ? (
-          <p className="rounded-xl bg-white p-8 text-center text-gray-600 shadow-sm">
+          <p className="rounded-2xl bg-white p-8 text-center font-medium text-gray-700 shadow-sm">
             Memuat progres absensi...
           </p>
         ) : !selectedGroup ? (
-          <p className="rounded-xl bg-white p-8 text-center text-gray-600 shadow-sm">
+          <p className="rounded-2xl bg-white p-8 text-center font-medium text-gray-700 shadow-sm">
             Pilih kelompok untuk melihat progres absensi.
           </p>
         ) : hasLoadedProgress && absensi.length === 0 ? (
-          <p className="rounded-xl bg-white p-8 text-center text-gray-600 shadow-sm">
+          <p className="rounded-2xl bg-white p-8 text-center font-medium text-gray-700 shadow-sm">
             Belum ada data absensi untuk filter ini
           </p>
         ) : hasLoadedProgress ? (
           <>
-            <section className="rounded-xl bg-white p-5 shadow-sm">
-              <h2 className="mb-5 text-lg font-semibold text-gray-900">
+            <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+              <h2 className="mb-5 text-lg font-extrabold text-emerald-950">
                 Persentase Kehadiran per Santri
               </h2>
               <div className="space-y-4">
@@ -552,20 +551,20 @@ export default function AbsensiProgressPage() {
                     className="grid grid-cols-[minmax(7rem,12rem)_1fr_4rem] items-center gap-3"
                     key={student.id}
                   >
-                    <span className="truncate text-sm text-gray-700">
+                    <span className="truncate text-sm font-medium text-gray-800">
                       {student.nama_lengkap}
                     </span>
                     <div
                       aria-label={`${student.persentase.toFixed(1)}% hadir`}
-                      className="h-4 overflow-hidden rounded-full bg-gray-100"
+                      className="h-4 overflow-hidden rounded-full bg-emerald-50"
                       role="img"
                     >
                       <div
-                        className="h-full rounded-full bg-[#16a34a] transition-all"
+                        className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-emerald-400 transition-all"
                         style={{ width: `${student.persentase}%` }}
                       />
                     </div>
-                    <span className="text-right text-sm font-medium text-gray-700">
+                    <span className="text-right text-sm font-bold text-gray-800">
                       {student.persentase.toFixed(1)}%
                     </span>
                   </div>
@@ -573,9 +572,9 @@ export default function AbsensiProgressPage() {
               </div>
             </section>
 
-            <section className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+            <section className="overflow-x-auto rounded-2xl border border-gray-100 bg-white shadow-sm">
               <table className="min-w-full divide-y divide-gray-200 text-left text-sm">
-                <thead className="bg-gray-50 text-xs uppercase text-gray-600">
+                <thead className="bg-emerald-50/80 text-xs uppercase text-emerald-950">
                   <tr>
                     <th className="px-4 py-3" scope="col">No</th>
                     <th className="px-4 py-3" scope="col">Nama Santri</th>
@@ -587,7 +586,7 @@ export default function AbsensiProgressPage() {
                     <th className="px-4 py-3" scope="col">Persentase</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100 text-gray-700">
+                <tbody className="divide-y divide-gray-100 text-gray-800">
                   {progress.map((student, index) => (
                     <tr key={student.id}>
                       <td className="px-4 py-3">{index + 1}</td>
@@ -619,7 +618,8 @@ export default function AbsensiProgressPage() {
             Pilih kelompok dan rentang tanggal untuk melihat progres absensi.
           </p>
         )}
-      </section>
-    </main>
+        </section>
+      </main>
+    </Layout>
   );
 }
