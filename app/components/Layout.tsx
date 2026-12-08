@@ -2,7 +2,10 @@
 
 import type { ReactNode } from "react";
 import Header from "@/app/components/Header";
-import Sidebar from "@/app/components/Sidebar";
+import Sidebar, {
+  SidebarProvider,
+  useSidebar,
+} from "@/app/components/Sidebar";
 
 type LayoutProps = {
   children: ReactNode;
@@ -10,7 +13,9 @@ type LayoutProps = {
   userName?: string;
 };
 
-export default function Layout({ children, role, userName }: LayoutProps) {
+function LayoutContent({ children, role, userName }: LayoutProps) {
+  const { isCollapsed } = useSidebar();
+
   return (
     <div className="relative min-h-screen overflow-hidden bg-gray-50 font-sans text-gray-900">
       <svg
@@ -37,13 +42,25 @@ export default function Layout({ children, role, userName }: LayoutProps) {
         <rect fill="url(#pesra-star-pattern)" height="100%" width="100%" />
       </svg>
 
-      <div className="relative z-10 flex min-h-screen">
+      <div className="relative z-10 min-h-screen">
         <Sidebar role={role} />
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div
+          className={`min-w-0 transition-[margin] duration-300 ease-in-out md:ml-64 ${
+            isCollapsed ? "lg:ml-20" : "lg:ml-64"
+          }`}
+        >
           <Header role={role} userName={userName} />
           <div className="flex-1 pb-20 md:pb-0">{children}</div>
         </div>
       </div>
     </div>
+  );
+}
+
+export default function Layout(props: LayoutProps) {
+  return (
+    <SidebarProvider>
+      <LayoutContent {...props} />
+    </SidebarProvider>
   );
 }

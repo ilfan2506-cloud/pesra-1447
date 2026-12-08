@@ -1,5 +1,7 @@
 "use client";
 
+import { SidebarToggle, useSidebar } from "@/app/components/Sidebar";
+
 type HeaderProps = {
   role: string;
   userName?: string;
@@ -14,10 +16,17 @@ const roleLabels: Record<string, string> = {
 };
 
 export default function Header({ role, userName }: HeaderProps) {
+  const { isCollapsed, toggleSidebar } = useSidebar();
+
   return (
     <header className="sticky top-0 z-30 border-b border-emerald-100/80 bg-white/85 shadow-sm shadow-emerald-950/5 backdrop-blur-xl">
       <div className="flex min-h-[4.5rem] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         <div className="flex items-center gap-3">
+          <SidebarToggle
+            className="mr-1"
+            isCollapsed={isCollapsed}
+            onClick={toggleSidebar}
+          />
           <div
             aria-hidden="true"
             className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-700 to-emerald-500 text-sm font-black text-white shadow-md shadow-emerald-900/15"
