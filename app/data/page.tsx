@@ -80,7 +80,9 @@ export default function DataPage() {
       setPageError("");
       try {
         const res = await fetch("/api/santri", {
-          headers: { "x-user-role": role ?? "" },
+        headers: {
+          "x-username": localStorage.getItem("username") ?? "",
+        },
         });
         if (!isActive) return;
         if (!res.ok) {

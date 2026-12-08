@@ -208,7 +208,6 @@ export default function AbsensiPage() {
       return;
     }
 
-    const currentRole = role;
     let isActive = true;
 
     async function loadSantri() {
@@ -217,7 +216,9 @@ export default function AbsensiPage() {
 
       try {
         const response = await fetch("/api/santri", {
-          headers: { "x-user-role": currentRole },
+          headers: {
+            "x-username": localStorage.getItem("username") ?? "",
+          },
         });
 
         if (!isActive) {

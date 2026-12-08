@@ -118,7 +118,6 @@ export default function DashboardPage() {
       return;
     }
 
-    const currentUser = user;
     let isActive = true;
 
     async function loadDashboard() {
@@ -128,7 +127,9 @@ export default function DashboardPage() {
       try {
         const [santriResponse, groupsResult] = await Promise.all([
           fetch("/api/santri", {
-            headers: { "x-user-role": currentUser.role },
+            headers: {
+              "x-username": localStorage.getItem("username") ?? "",
+            },
           }),
           supabase
             .from("tb_kelompok")

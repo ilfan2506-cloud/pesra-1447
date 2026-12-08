@@ -187,7 +187,10 @@ export default function Sidebar({ role }: SidebarProps) {
   const { isCollapsed, toggleSidebar } = useSidebar();
 
   function logout() {
+    localStorage.removeItem("user");
     localStorage.removeItem("pesra_user");
+    localStorage.removeItem("role");
+    localStorage.removeItem("username");
     router.replace("/login");
   }
 

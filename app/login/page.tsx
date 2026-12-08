@@ -28,25 +28,31 @@ export default function LoginPage() {
       const { data, error } = await supabase
         .from("users")
         .select("*")
-        .eq("username", username)
-        .eq("password", password)
-        .single();
+        .eq("username", username.trim())
+        .eq("password", password.trim())
+        .maybeSingle();
 
       if (error) {
-        console.log(error);
         setError(error.message);
         return;
       }
 
       if (!data) {
-        setError("User tidak ditemukan");
+        setError("Username atau password salah");
         return;
       }
 
+      localStorage.setItem("user", JSON.stringify(data));
       localStorage.setItem("pesra_user", JSON.stringify(data));
+      localStorage.setItem("role", String(data.role ?? ""));
+      localStorage.setItem("username", String(data.username ?? ""));
       router.push("/dashboard");
-    } catch {
-      setError("Gagal masuk. Silakan coba kembali.");
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Gagal masuk. Silakan coba kembali.",
+      );
     } finally {
       setIsSubmitting(false);
     }
