@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SESSION_MAX_AGE_SECONDS, signSession } from "@/lib/session";
+import {
+  getUserKelompokId,
+  SESSION_MAX_AGE_SECONDS,
+  signSession,
+} from "@/lib/session";
 import { supabaseServer } from "@/lib/supabaseServer";
 
 type LoginPayload = {
@@ -67,18 +71,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const rawGroupId = data.kelompok_id ?? data.id_kelompok;
-    const groupId =
-      rawGroupId === null || rawGroupId === undefined
-        ? null
-        : Number.isInteger(Number(rawGroupId))
-          ? Number(rawGroupId)
-          : null;
     const sessionToken = signSession({
       id: data.id,
       username: data.username,
       role: data.role,
-      kelompok_id: groupId,
+      kelompok_id: getUserKelompokId(data),
     });
     const safeUser = { ...data };
     delete safeUser.password;

@@ -6,7 +6,11 @@ import { useRouter } from "next/navigation";
 import Layout from "@/app/components/Layout";
 import { apiRequest } from "@/lib/api-client";
 
-type UserRole = "admin" | "ketua" | "bendahara" | "instruktur_putra" | "instruktur_putri";
+type UserRole =
+  | "admin"
+  | "ketua"
+  | "bendahara"
+  | `instruktur${string}`;
 
 type Santri = {
   id: number;
@@ -42,6 +46,10 @@ type EditForm = {
   pembayaran_dikonfirmasi: boolean;
 };
 
+function isInstructorRole(role: UserRole) {
+  return role.startsWith("instruktur");
+}
+
 const inputClassName = "rounded-lg border-2 border-gray-300 bg-white px-3 py-2.5 text-sm font-medium text-gray-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100";
 
 export default function DataPage() {
@@ -58,6 +66,10 @@ export default function DataPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingGroups, setIsLoadingGroups] = useState(false);
   const [isBulkUpdating, setIsBulkUpdating] = useState(false);
+  const [isMovingGroup, setIsMovingGroup] = useState(false);
+  const [isMoveDialogOpen, setIsMoveDialogOpen] = useState(false);
+  const [moveGroupId, setMoveGroupId] = useState("");
+  const [moveGroupError, setMoveGroupError] = useState("");
   const [pageError, setPageError] = useState("");
   const [groupError, setGroupError] = useState("");
   const [editingSantri, setEditingSantri] = useState<Santri | null>(null);
@@ -277,8 +289,59 @@ export default function DataPage() {
     } finally { setIsBulkUpdating(false); }
   }
 
+  async function moveSelectedSantri(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (role !== "admin" || selectedIds.length === 0 || !moveGroupId) {
+      return;
+    }
+
+    setIsMovingGroup(true);
+    setMoveGroupError("");
+    try {
+      const targetGroupId = Number(moveGroupId);
+      await apiRequest<{ moved: number; kelompok_id: number }>(
+        "/api/santri",
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "move_group",
+            ids: selectedIds,
+            kelompok_id: targetGroupId,
+          }),
+        },
+        handleUnauthorized,
+      );
+      const group = kelompok.find((item) => item.id === targetGroupId);
+      setSantri((current) =>
+        current.map((item) =>
+          selectedIds.includes(item.id)
+            ? {
+                ...item,
+                id_kelompok: targetGroupId,
+                tb_kelompok: group
+                  ? { nama_kelompok: group.nama_kelompok }
+                  : null,
+              }
+            : item,
+        ),
+      );
+      setSelectedIds([]);
+      setIsMoveDialogOpen(false);
+      setMoveGroupId("");
+    } catch (error) {
+      if (!isRedirecting.current) {
+        setMoveGroupError(
+          error instanceof Error ? error.message : "Gagal memindahkan santri",
+        );
+      }
+    } finally {
+      setIsMovingGroup(false);
+    }
+  }
+
   function openEdit(item: Santri) {
-    if (role !== "admin") {
+    if (!role || (role !== "admin" && !isInstructorRole(role))) {
       return;
     }
     setEditingSantri(item);
@@ -308,39 +371,61 @@ export default function DataPage() {
 
   async function saveEdit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!editingSantri || !editForm || role !== "admin") {
+    if (
+      !editingSantri ||
+      !editForm ||
+      !role ||
+      (role !== "admin" && !isInstructorRole(role))
+    ) {
       return;
     }
 
     setIsSavingEdit(true);
     setEditError("");
     try {
+      const payload = {
+        id: editingSantri.id,
+        nama_lengkap: editForm.nama_lengkap,
+        tempat_lahir: editForm.tempat_lahir,
+        tanggal_lahir: editForm.tanggal_lahir,
+        asal_sekolah: editForm.asal_sekolah,
+        tingkat: editForm.tingkat,
+        kelas: editForm.kelas,
+        jk: editForm.jk,
+        status_anak: editForm.status_anak,
+        ...(role === "admin"
+          ? {
+              kelompok_id: Number(editForm.id_kelompok),
+              status_pembayaran: editForm.pembayaran_dikonfirmasi
+                ? "terkonfirmasi"
+                : "belum",
+            }
+          : {}),
+      };
       const updated = await apiRequest<Partial<Santri>>(
         "/api/santri",
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            id: editingSantri.id,
-            ...editForm,
-            id_kelompok: Number(editForm.id_kelompok),
-          }),
+          body: JSON.stringify(payload),
         },
         handleUnauthorized,
       );
-      const selectedGroup = kelompok.find(
-        (item) => item.id === Number(editForm.id_kelompok),
-      );
+      const updatedGroupId =
+        role === "admin"
+          ? Number(editForm.id_kelompok)
+          : editingSantri.id_kelompok;
+      const selectedGroup = kelompok.find((item) => item.id === updatedGroupId);
       setSantri((current) =>
         current.map((item) =>
           item.id === editingSantri.id
             ? {
                 ...item,
                 ...updated,
-                id_kelompok: Number(editForm.id_kelompok),
+                id_kelompok: updatedGroupId,
                 tb_kelompok: selectedGroup
                   ? { nama_kelompok: selectedGroup.nama_kelompok }
-                  : null,
+                  : item.tb_kelompok,
               }
             : item,
         ),
@@ -438,16 +523,32 @@ export default function DataPage() {
           <p className="text-sm font-medium text-gray-600">
             {isLoading ? "Memuat data..." : `${filteredSantri.length} santri`}
           </p>
-          <button
-            className="rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={selectedIds.length === 0 || isBulkUpdating}
-            onClick={confirmSelectedPayments}
-            type="button"
-          >
-            {isBulkUpdating
-              ? "Memproses..."
-              : `Konfirmasi Bayar Terpilih (${selectedIds.length})`}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {role === "admin" && (
+              <button
+                className="rounded-xl border-2 border-emerald-700 bg-white px-4 py-2.5 text-sm font-bold text-emerald-900 transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={selectedIds.length === 0}
+                onClick={() => {
+                  setMoveGroupId("");
+                  setMoveGroupError("");
+                  setIsMoveDialogOpen(true);
+                }}
+                type="button"
+              >
+                Pindah Kelompok ({selectedIds.length})
+              </button>
+            )}
+            <button
+              className="rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={selectedIds.length === 0 || isBulkUpdating}
+              onClick={confirmSelectedPayments}
+              type="button"
+            >
+              {isBulkUpdating
+                ? "Memproses..."
+                : `Konfirmasi Bayar Terpilih (${selectedIds.length})`}
+            </button>
+          </div>
         </div>
 
         {pageError && (
@@ -559,7 +660,8 @@ export default function DataPage() {
                             Konfirmasi
                           </button>
                         )}
-                        {role === "admin" && (
+                        {role === "admin" ||
+                        (role !== null && isInstructorRole(role)) ? (
                           <>
                             <button
                               className="rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50"
@@ -568,15 +670,17 @@ export default function DataPage() {
                             >
                               Edit
                             </button>
-                            <button
-                              className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
-                              onClick={() => deleteSantri(item)}
-                              type="button"
-                            >
-                              Hapus
-                            </button>
+                            {role === "admin" && (
+                              <button
+                                className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
+                                onClick={() => deleteSantri(item)}
+                                type="button"
+                              >
+                                Hapus
+                              </button>
+                            )}
                           </>
-                        )}
+                        ) : null}
                       </div>
                     </td>
                   </tr>
@@ -586,7 +690,10 @@ export default function DataPage() {
           </table>
         </div>
 
-        {editingSantri && editForm && role === "admin" && (
+        {editingSantri &&
+          editForm &&
+          role &&
+          (role === "admin" || isInstructorRole(role)) && (
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/60 p-4"
             onMouseDown={(event) => {
@@ -605,7 +712,7 @@ export default function DataPage() {
               <div className="mb-6 flex items-start justify-between gap-4">
                 <div>
                   <p className="text-sm font-bold text-amber-600">
-                    PESRA 1447 · Admin
+                    PESRA 1447 · {role.replaceAll("_", " ")}
                   </p>
                   <h2
                     className="mt-1 text-2xl font-extrabold text-emerald-950"
@@ -645,6 +752,12 @@ export default function DataPage() {
                   role="alert"
                 >
                   Gagal memuat kelompok: {groupError}
+                </p>
+              )}
+              {role !== "admin" && (
+                <p className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-amber-950">
+                  Pindah kelompok dan status pembayaran hanya dapat diatur oleh
+                  Admin/Bendahara.
                 </p>
               )}
 
@@ -730,27 +843,41 @@ export default function DataPage() {
                       value={editForm.kelas}
                     />
                   </label>
-                  <label className="space-y-1.5 text-sm font-bold text-gray-800">
-                    Kelompok
-                    <select
-                      className={inputClassName + " w-full"}
-                      disabled={isLoadingGroups || kelompok.length === 0}
-                      onChange={(event) =>
-                        updateEditField("id_kelompok", event.target.value)
-                      }
-                      required
-                      value={editForm.id_kelompok}
-                    >
-                      <option value="">
-                        {isLoadingGroups ? "Memuat kelompok..." : "Pilih kelompok"}
-                      </option>
-                      {kelompok.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.nama_kelompok}
+                  {role === "admin" ? (
+                    <label className="space-y-1.5 text-sm font-bold text-gray-800">
+                      Kelompok
+                      <select
+                        className={inputClassName + " w-full"}
+                        disabled={isLoadingGroups || kelompok.length === 0}
+                        onChange={(event) =>
+                          updateEditField("id_kelompok", event.target.value)
+                        }
+                        required
+                        value={editForm.id_kelompok}
+                      >
+                        <option value="">
+                          {isLoadingGroups ? "Memuat kelompok..." : "Pilih kelompok"}
                         </option>
-                      ))}
-                    </select>
-                  </label>
+                        {kelompok.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.nama_kelompok}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <label className="space-y-1.5 text-sm font-bold text-gray-800">
+                      Kelompok (dikelola admin)
+                      <input
+                        className={inputClassName + " w-full disabled:bg-gray-100"}
+                        disabled
+                        value={
+                          editingSantri.tb_kelompok?.nama_kelompok ??
+                          `Kelompok ${editingSantri.id_kelompok}`
+                        }
+                      />
+                    </label>
+                  )}
                   <label className="space-y-1.5 text-sm font-bold text-gray-800">
                     Status sosial
                     <select
@@ -773,6 +900,7 @@ export default function DataPage() {
                     <input
                       checked={editForm.pembayaran_dikonfirmasi}
                       className="h-4 w-4 accent-emerald-700"
+                      disabled={role !== "admin"}
                       onChange={(event) =>
                         updateEditField(
                           "pembayaran_dikonfirmasi",
@@ -805,13 +933,91 @@ export default function DataPage() {
                     className="rounded-xl bg-emerald-700 px-5 py-2.5 font-bold text-white shadow-sm hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
                     disabled={
                       isSavingEdit ||
-                      isLoadingGroups ||
-                      kelompok.length === 0 ||
+                        (role === "admin" &&
+                          (isLoadingGroups || kelompok.length === 0)) ||
                       !editForm.status_anak
                     }
                     type="submit"
                   >
                     {isSavingEdit ? "Menyimpan..." : "Simpan Perubahan"}
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>
+        )}
+
+        {isMoveDialogOpen && role === "admin" && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/60 p-4">
+            <section
+              aria-labelledby="move-santri-title"
+              aria-modal="true"
+              className="w-full max-w-lg rounded-2xl border border-emerald-100 bg-white p-6 shadow-2xl"
+              role="dialog"
+            >
+              <p className="text-sm font-bold text-amber-600">PESRA 1447 · Admin</p>
+              <h2
+                className="mt-1 text-xl font-extrabold text-emerald-950"
+                id="move-santri-title"
+              >
+                Pindah Kelompok Santri
+              </h2>
+              <p className="mt-2 text-sm text-gray-700">
+                {selectedIds.length} santri terpilih.
+              </p>
+              {moveGroupError && (
+                <p
+                  className="mt-4 rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-800"
+                  role="alert"
+                >
+                  {moveGroupError}
+                </p>
+              )}
+              {groupError && (
+                <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-800" role="alert">
+                  Gagal memuat kelompok: {groupError}
+                </p>
+              )}
+              <form className="mt-5 space-y-5" onSubmit={moveSelectedSantri}>
+                <label className="block space-y-1.5 text-sm font-bold text-gray-800">
+                  Kelompok tujuan
+                  <select
+                    className={inputClassName + " w-full"}
+                    disabled={isLoadingGroups || kelompok.length === 0}
+                    onChange={(event) => setMoveGroupId(event.target.value)}
+                    required
+                    value={moveGroupId}
+                  >
+                    <option value="">
+                      {isLoadingGroups ? "Memuat kelompok..." : "Pilih kelompok"}
+                    </option>
+                    {kelompok.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.nama_kelompok}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="flex justify-end gap-3">
+                  <button
+                    className="rounded-xl border-2 border-gray-300 px-4 py-2.5 font-bold text-gray-800 hover:bg-gray-100"
+                    disabled={isMovingGroup}
+                    onClick={() => setIsMoveDialogOpen(false)}
+                    type="button"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    className="rounded-xl bg-emerald-700 px-4 py-2.5 font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+                    disabled={
+                      isMovingGroup ||
+                      isLoadingGroups ||
+                      kelompok.length === 0 ||
+                      selectedIds.length === 0
+                    }
+                    type="submit"
+                  >
+                    {isMovingGroup ? "Memindahkan..." : "Pindahkan Santri"}
                   </button>
                 </div>
               </form>

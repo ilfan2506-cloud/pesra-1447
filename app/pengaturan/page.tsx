@@ -55,15 +55,23 @@ function normalizeUser(value: unknown): UserAccount | null {
     return null;
   }
 
-  const kelompokId = value.kelompok_id;
+  const rawKelompokId = value.kelompok_id ?? value.id_kelompok;
+  const kelompokId =
+    typeof rawKelompokId === "number"
+      ? rawKelompokId
+      : typeof rawKelompokId === "string"
+        ? Number(rawKelompokId)
+        : null;
   return {
     id: value.id,
     username: value.username,
     role: value.role,
-    ...(typeof kelompokId === "number" || kelompokId === null
-      ? { kelompok_id: kelompokId }
-      : {}),
+    kelompok_id: Number.isSafeInteger(kelompokId) ? kelompokId : null,
   };
+}
+
+function isInstructor(role: string) {
+  return role.startsWith("instruktur");
 }
 
 export default function PengaturanPage() {
@@ -87,6 +95,12 @@ export default function PengaturanPage() {
   const [newPassword, setNewPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [passwordError, setPasswordError] = useState("");
+  const [switchingAccount, setSwitchingAccount] =
+    useState<UserAccount | null>(null);
+  const [switchTargetGroup, setSwitchTargetGroup] = useState("");
+  const [swapWithExisting, setSwapWithExisting] = useState(false);
+  const [switchError, setSwitchError] = useState("");
+  const [isSwitchingGroup, setIsSwitchingGroup] = useState(false);
 
   const handleUnauthorized = useCallback(() => {
     if (isRedirecting.current) {
@@ -324,6 +338,69 @@ export default function PengaturanPage() {
     }
   }
 
+  function openSwitchDialog(account: UserAccount) {
+    setSwitchingAccount(account);
+    setSwitchTargetGroup("");
+    setSwapWithExisting(false);
+    setSwitchError("");
+  }
+
+  async function saveGroupSwitch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!switchingAccount || !switchTargetGroup) {
+      setSwitchError("Pilih kelompok tujuan.");
+      return;
+    }
+
+    setIsSwitchingGroup(true);
+    setSwitchError("");
+    try {
+      const result = await apiRequest<{
+        userId: string | number;
+        kelompok_id: number;
+        swappedWith: string | number | null;
+      }>(
+        "/api/users",
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            userId: switchingAccount.id,
+            targetKelompokId: Number(switchTargetGroup),
+            swapWithExisting,
+          }),
+        },
+        handleUnauthorized,
+      );
+
+      const oldGroupId = switchingAccount.kelompok_id ?? null;
+      setAccounts((current) =>
+        current.map((account) => {
+          if (String(account.id) === String(result.userId)) {
+            return { ...account, kelompok_id: result.kelompok_id };
+          }
+          if (
+            result.swappedWith !== null &&
+            String(account.id) === String(result.swappedWith)
+          ) {
+            return { ...account, kelompok_id: oldGroupId };
+          }
+          return account;
+        }),
+      );
+      setSwitchingAccount(null);
+      setNotice("Penempatan kelompok instruktur berhasil diperbarui.");
+    } catch (error) {
+      if (!isRedirecting.current) {
+        setSwitchError(
+          error instanceof Error ? error.message : "Gagal memindahkan kelompok",
+        );
+      }
+    } finally {
+      setIsSwitchingGroup(false);
+    }
+  }
+
   if (!isAdmin) {
     return null;
   }
@@ -449,7 +526,7 @@ export default function PengaturanPage() {
             <table className="min-w-full divide-y divide-gray-200 text-left text-sm">
               <thead className="bg-emerald-50">
                 <tr>
-                  {["No", "Username", "Role", "Aksi"].map((heading) => (
+                  {["No", "Username", "Role", "Kelompok Tugas", "Aksi"].map((heading) => (
                     <th
                       className="px-5 py-3 text-xs font-extrabold uppercase tracking-wide text-emerald-950"
                       key={heading}
@@ -463,13 +540,13 @@ export default function PengaturanPage() {
               <tbody className="divide-y divide-gray-100 text-gray-800">
                 {isLoading ? (
                   <tr>
-                    <td className="px-5 py-8 text-center" colSpan={4}>
+                    <td className="px-5 py-8 text-center" colSpan={5}>
                       Memuat akun...
                     </td>
                   </tr>
                 ) : accounts.length === 0 ? (
                   <tr>
-                    <td className="px-5 py-8 text-center" colSpan={4}>
+                    <td className="px-5 py-8 text-center" colSpan={5}>
                       Belum ada data akun.
                     </td>
                   </tr>
@@ -485,14 +562,35 @@ export default function PengaturanPage() {
                           {account.role.replaceAll("_", " ")}
                         </span>
                       </td>
+                      <td className="px-5 py-3 text-gray-700">
+                        {account.kelompok_id === null ||
+                        account.kelompok_id === undefined
+                          ? isInstructor(account.role)
+                            ? "Belum ditentukan"
+                            : "—"
+                          : kelompok.find(
+                                (item) => item.id === account.kelompok_id,
+                              )?.nama_kelompok ?? `Kelompok ${account.kelompok_id}`}
+                      </td>
                       <td className="px-5 py-3">
-                        <button
-                          className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800"
-                          onClick={() => openPasswordDialog(account)}
-                          type="button"
-                        >
-                          Ganti Password
-                        </button>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+                            onClick={() => openPasswordDialog(account)}
+                            type="button"
+                          >
+                            Ganti Password
+                          </button>
+                          {isInstructor(account.role) && (
+                            <button
+                              className="rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-emerald-900 hover:bg-emerald-50"
+                              onClick={() => openSwitchDialog(account)}
+                              type="button"
+                            >
+                              Switch Kelompok
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -618,6 +716,87 @@ export default function PengaturanPage() {
                     type="submit"
                   >
                     {isSavingPassword ? "Menyimpan..." : "Simpan Password"}
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>
+        )}
+
+        {switchingAccount && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/60 p-4">
+            <section
+              aria-labelledby="switch-dialog-title"
+              aria-modal="true"
+              className="w-full max-w-lg rounded-2xl border border-emerald-100 bg-white p-6 shadow-2xl"
+              role="dialog"
+            >
+              <p className="text-sm font-bold text-amber-600">PESRA 1447 · Admin</p>
+              <h2
+                className="mt-1 text-xl font-extrabold text-emerald-950"
+                id="switch-dialog-title"
+              >
+                Switch Kelompok Instruktur
+              </h2>
+              <p className="mt-2 text-sm text-gray-700">
+                Akun:{" "}
+                <span className="font-bold text-gray-950">
+                  {switchingAccount.username}
+                </span>
+              </p>
+              {switchError && (
+                <p
+                  className="mt-4 rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-800"
+                  role="alert"
+                >
+                  {switchError}
+                </p>
+              )}
+              <form className="mt-5 space-y-5" onSubmit={saveGroupSwitch}>
+                <label className="block space-y-1.5 text-sm font-bold text-gray-800">
+                  Kelompok tujuan
+                  <select
+                    className={inputClassName}
+                    onChange={(event) => setSwitchTargetGroup(event.target.value)}
+                    required
+                    value={switchTargetGroup}
+                  >
+                    <option value="">Pilih kelompok</option>
+                    {kelompok.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.nama_kelompok}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-start gap-3 rounded-xl border-2 border-emerald-100 bg-emerald-50 p-4 text-sm font-semibold text-emerald-950">
+                  <input
+                    checked={swapWithExisting}
+                    className="mt-0.5 h-4 w-4 accent-emerald-700"
+                    onChange={(event) =>
+                      setSwapWithExisting(event.target.checked)
+                    }
+                    type="checkbox"
+                  />
+                  <span>
+                    Tukar posisi jika kelompok tujuan sudah memiliki instruktur
+                  </span>
+                </label>
+                <div className="flex justify-end gap-3">
+                  <button
+                    className="rounded-xl border-2 border-gray-300 px-4 py-2.5 font-bold text-gray-800 hover:bg-gray-100"
+                    disabled={isSwitchingGroup}
+                    onClick={() => setSwitchingAccount(null)}
+                    type="button"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    className="rounded-xl bg-emerald-700 px-4 py-2.5 font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
+                    disabled={isSwitchingGroup || kelompok.length === 0}
+                    type="submit"
+                  >
+                    {isSwitchingGroup ? "Memindahkan..." : "Simpan Penempatan"}
                   </button>
                 </div>
               </form>

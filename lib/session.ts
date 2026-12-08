@@ -11,6 +11,25 @@ export type PesraSessionPayload = {
   kelompok_id: number | null;
 };
 
+export function normalizeKelompokId(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  }
+  if (typeof value === "string" && /^\d+$/.test(value)) {
+    const id = Number(value);
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  }
+  return null;
+}
+
+export function getUserKelompokId(value: unknown): number | null {
+  if (typeof value !== "object" || value === null) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  return normalizeKelompokId(record.kelompok_id ?? record.id_kelompok);
+}
+
 type SessionEnvelope = {
   payload: PesraSessionPayload;
   expiresAt: number;
@@ -40,7 +59,8 @@ function isSessionPayload(value: unknown): value is PesraSessionPayload {
     "kelompok_id" in value &&
     (value.kelompok_id === null ||
       (typeof value.kelompok_id === "number" &&
-        Number.isInteger(value.kelompok_id)))
+        Number.isSafeInteger(value.kelompok_id) &&
+        value.kelompok_id > 0))
   );
 }
 

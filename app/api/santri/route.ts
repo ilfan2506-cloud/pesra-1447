@@ -4,6 +4,7 @@ import {
   canAccessGroup,
   getAllowedGroupIds,
 } from "@/lib/api-auth";
+import { getUserKelompokId } from "@/lib/session";
 import { supabaseServer } from "@/lib/supabaseServer";
 
 const STATUSES_ANAK = [
@@ -39,14 +40,20 @@ async function readJson(request: NextRequest): Promise<unknown> {
 }
 
 export async function GET(request: NextRequest) {
-  const auth = authenticateRequest(request);
+  const auth = await authenticateRequest(request);
   if (!auth.authenticated) {
     return auth.response;
   }
 
-  const allowedGroupIds = getAllowedGroupIds(auth.session.role);
+  const allowedGroupIds = getAllowedGroupIds(
+    auth.session.role,
+    auth.session.kelompok_id,
+  );
   if (allowedGroupIds === undefined) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (allowedGroupIds !== null && allowedGroupIds.length === 0) {
+    return NextResponse.json([]);
   }
 
   let query = supabaseServer
@@ -67,7 +74,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = authenticateRequest(request);
+  const auth = await authenticateRequest(request);
   if (!auth.authenticated) {
     return auth.response;
   }
@@ -118,7 +125,7 @@ export async function POST(request: NextRequest) {
       { status: 400 },
     );
   }
-  if (!canAccessGroup(auth.session.role, groupId)) {
+  if (!canAccessGroup(auth.session.role, groupId, auth.session.kelompok_id)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -155,13 +162,15 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  const auth = authenticateRequest(request);
+  const auth = await authenticateRequest(request);
   if (!auth.authenticated) {
     return auth.response;
   }
-  if (auth.session.role !== "admin") {
+  const isAdmin = auth.session.role === "admin";
+  const isInstructor = auth.session.role.startsWith("instruktur");
+  if (!isAdmin && !isInstructor) {
     return NextResponse.json(
-      { error: "Hanya admin yang diizinkan" },
+      { error: "Anda tidak diizinkan mengedit data santri" },
       { status: 403 },
     );
   }
@@ -174,6 +183,46 @@ export async function PUT(request: NextRequest) {
   const id = parseId(payload.id);
   if (!id) {
     return NextResponse.json({ error: "ID santri tidak valid" }, { status: 400 });
+  }
+
+  const { data: student, error: studentError } = await supabaseServer
+    .from("santri")
+    .select("*")
+    .eq("id", id)
+    .maybeSingle();
+  if (studentError) {
+    return NextResponse.json({ error: studentError.message }, { status: 500 });
+  }
+  if (!student) {
+    return NextResponse.json(
+      { error: "Data santri tidak ditemukan" },
+      { status: 404 },
+    );
+  }
+  if (
+    isInstructor &&
+    getUserKelompokId(student) !== auth.session.kelompok_id
+  ) {
+    return NextResponse.json(
+      { error: "Anda hanya dapat mengedit santri di kelompok Anda sendiri" },
+      { status: 403 },
+    );
+  }
+
+  if (
+    isInstructor &&
+    ("id_kelompok" in payload ||
+      "kelompok_id" in payload ||
+      "pembayaran_dikonfirmasi" in payload ||
+      "status_pembayaran" in payload)
+  ) {
+    return NextResponse.json(
+      {
+        error:
+          "Instruktur tidak dapat mengubah kelompok atau status pembayaran",
+      },
+      { status: 403 },
+    );
   }
 
   const updateData: Record<string, string | number | boolean> = {};
@@ -246,25 +295,52 @@ export async function PUT(request: NextRequest) {
     );
   }
 
-  if ("id_kelompok" in payload) {
-    const groupId = parseId(payload.id_kelompok);
+  if ("id_kelompok" in payload || "kelompok_id" in payload) {
+    const rawGroupId = payload.kelompok_id ?? payload.id_kelompok;
+    const groupId = parseId(rawGroupId);
     if (!groupId) {
       return NextResponse.json(
         { error: "Kelompok tidak valid" },
         { status: 400 },
       );
     }
+    const { data: group, error: groupError } = await supabaseServer
+      .from("tb_kelompok")
+      .select("id_kelompok")
+      .eq("id_kelompok", groupId)
+      .maybeSingle();
+    if (groupError) {
+      return NextResponse.json({ error: groupError.message }, { status: 500 });
+    }
+    if (!group) {
+      return NextResponse.json(
+        { error: "Kelompok tidak ditemukan" },
+        { status: 400 },
+      );
+    }
     updateData.id_kelompok = groupId;
   }
-  if ("pembayaran_dikonfirmasi" in payload) {
-    if (typeof payload.pembayaran_dikonfirmasi !== "boolean") {
+  if (
+    "pembayaran_dikonfirmasi" in payload ||
+    "status_pembayaran" in payload
+  ) {
+    let paymentConfirmed: boolean | null = null;
+    if (typeof payload.pembayaran_dikonfirmasi === "boolean") {
+      paymentConfirmed = payload.pembayaran_dikonfirmasi;
+    } else if (payload.status_pembayaran === "terkonfirmasi") {
+      paymentConfirmed = true;
+    } else if (payload.status_pembayaran === "belum") {
+      paymentConfirmed = false;
+    } else if (typeof payload.status_pembayaran === "boolean") {
+      paymentConfirmed = payload.status_pembayaran;
+    }
+    if (paymentConfirmed === null) {
       return NextResponse.json(
         { error: "Status pembayaran tidak valid" },
         { status: 400 },
       );
     }
-    updateData.pembayaran_dikonfirmasi =
-      payload.pembayaran_dikonfirmasi;
+    updateData.pembayaran_dikonfirmasi = paymentConfirmed;
   }
   if ("status_anak" in updateData) {
     updateData.iuran = updateData.status_anak === "reguler" ? 75000 : 0;
@@ -297,12 +373,82 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const auth = authenticateRequest(request);
+  const auth = await authenticateRequest(request);
   if (!auth.authenticated) {
     return auth.response;
   }
 
   const payload = await readJson(request);
+  if (isRecord(payload) && payload.action === "move_group") {
+    if (auth.session.role !== "admin") {
+      return NextResponse.json(
+        { error: "Akses khusus admin" },
+        { status: 403 },
+      );
+    }
+
+    const rawIds = payload.ids;
+    const ids = Array.isArray(rawIds) ? rawIds.map(parseId) : [];
+    const groupId = parseId(payload.kelompok_id);
+    if (
+      !groupId ||
+      ids.length === 0 ||
+      ids.some((id) => id === null) ||
+      new Set(ids).size !== ids.length
+    ) {
+      return NextResponse.json(
+        { error: "Daftar santri atau kelompok tujuan tidak valid" },
+        { status: 400 },
+      );
+    }
+
+    const validIds = ids as number[];
+    const { data: group, error: groupError } = await supabaseServer
+      .from("tb_kelompok")
+      .select("id_kelompok")
+      .eq("id_kelompok", groupId)
+      .maybeSingle();
+    if (groupError) {
+      return NextResponse.json({ error: groupError.message }, { status: 500 });
+    }
+    if (!group) {
+      return NextResponse.json(
+        { error: "Kelompok tujuan tidak ditemukan" },
+        { status: 400 },
+      );
+    }
+
+    const { data: students, error: studentsError } = await supabaseServer
+      .from("santri")
+      .select("id")
+      .in("id", validIds);
+    if (studentsError) {
+      return NextResponse.json(
+        { error: studentsError.message },
+        { status: 500 },
+      );
+    }
+    if ((students ?? []).length !== validIds.length) {
+      return NextResponse.json(
+        { error: "Sebagian data santri tidak ditemukan" },
+        { status: 404 },
+      );
+    }
+
+    const { error } = await supabaseServer
+      .from("santri")
+      .update({ id_kelompok: groupId })
+      .in("id", validIds);
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      moved: validIds.length,
+      kelompok_id: groupId,
+    });
+  }
+
   const rawIds = isRecord(payload) ? payload.ids : null;
   const ids = Array.isArray(rawIds) ? rawIds.map(parseId) : [];
   if (
@@ -316,7 +462,10 @@ export async function PATCH(request: NextRequest) {
     );
   }
 
-  const allowedGroupIds = getAllowedGroupIds(auth.session.role);
+  const allowedGroupIds = getAllowedGroupIds(
+    auth.session.role,
+    auth.session.kelompok_id,
+  );
   if (allowedGroupIds === undefined) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -361,7 +510,7 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const auth = authenticateRequest(request);
+  const auth = await authenticateRequest(request);
   if (!auth.authenticated) {
     return auth.response;
   }

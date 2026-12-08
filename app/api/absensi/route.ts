@@ -47,7 +47,7 @@ async function readJson(request: NextRequest): Promise<unknown> {
 }
 
 export async function GET(request: NextRequest) {
-  const auth = authenticateRequest(request);
+  const auth = await authenticateRequest(request);
   if (!auth.authenticated) {
     return auth.response;
   }
@@ -58,7 +58,10 @@ export async function GET(request: NextRequest) {
   const startDate = params.get("tanggal_mulai");
   const endDate = params.get("tanggal_selesai");
 
-  if (!groupId || !canAccessGroup(auth.session.role, groupId)) {
+  if (
+    !groupId ||
+    !canAccessGroup(auth.session.role, groupId, auth.session.kelompok_id)
+  ) {
     return NextResponse.json(
       { error: "Kelompok tidak valid atau tidak dapat diakses" },
       { status: groupId ? 403 : 400 },
@@ -123,7 +126,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = authenticateRequest(request);
+  const auth = await authenticateRequest(request);
   if (!auth.authenticated) {
     return auth.response;
   }
@@ -147,7 +150,7 @@ export async function POST(request: NextRequest) {
       { status: 400 },
     );
   }
-  if (!canAccessGroup(auth.session.role, groupId)) {
+  if (!canAccessGroup(auth.session.role, groupId, auth.session.kelompok_id)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   if (TANGGAL_LIBUR.includes(date)) {

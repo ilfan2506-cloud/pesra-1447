@@ -8,14 +8,24 @@ type AttendanceRow = {
 };
 
 export async function GET(request: NextRequest) {
-  const auth = authenticateRequest(request);
+  const auth = await authenticateRequest(request);
   if (!auth.authenticated) {
     return auth.response;
   }
 
-  const allowedGroupIds = getAllowedGroupIds(auth.session.role);
+  const allowedGroupIds = getAllowedGroupIds(
+    auth.session.role,
+    auth.session.kelompok_id,
+  );
   if (allowedGroupIds === undefined) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (allowedGroupIds !== null && allowedGroupIds.length === 0) {
+    return NextResponse.json({
+      groupCount: 0,
+      attendanceCount: 0,
+      chartDays: [],
+    });
   }
 
   let studentsQuery = supabaseServer.from("santri").select("id");
