@@ -2,7 +2,23 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { supabase } from "@/lib/supabase";
+
+type LoginUser = {
+  username: string;
+  role: string;
+  [key: string]: unknown;
+};
+
+function isLoginUser(value: unknown): value is LoginUser {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "username" in value &&
+    typeof value.username === "string" &&
+    "role" in value &&
+    typeof value.role === "string"
+  );
+}
 
 const demoAccounts = [
   { username: "admin", password: "admin123" },
@@ -25,27 +41,36 @@ export default function LoginPage() {
     setIsSubmitting(true);
 
     try {
-      const { data, error } = await supabase
-        .from("users")
-        .select("*")
-        .eq("username", username.trim())
-        .eq("password", password.trim())
-        .maybeSingle();
+      const response = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: username.trim(),
+          password: password.trim(),
+        }),
+      });
+      const result: unknown = await response.json();
 
-      if (error) {
-        setError(error.message);
+      if (!response.ok) {
+        const message =
+          typeof result === "object" &&
+          result !== null &&
+          "error" in result &&
+          typeof result.error === "string"
+            ? result.error
+            : "Gagal masuk. Silakan coba kembali.";
+        setError(message);
         return;
       }
 
-      if (!data) {
-        setError("Username atau password salah");
-        return;
+      if (!isLoginUser(result)) {
+        throw new Error("Respons login tidak valid");
       }
 
-      localStorage.setItem("user", JSON.stringify(data));
-      localStorage.setItem("pesra_user", JSON.stringify(data));
-      localStorage.setItem("role", String(data.role ?? ""));
-      localStorage.setItem("username", String(data.username ?? ""));
+      localStorage.setItem("user", JSON.stringify(result));
+      localStorage.setItem("pesra_user", JSON.stringify(result));
+      localStorage.setItem("role", result.role);
+      localStorage.setItem("username", result.username);
       router.push("/dashboard");
     } catch (error) {
       setError(
