@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Layout from "@/app/components/Layout";
-import { supabase } from "@/lib/supabase";
+import { apiRequest } from "@/lib/api-client";
 
 type DashboardUser = {
   nama_lengkap: string;
@@ -25,9 +25,10 @@ type ChartDay = {
   percentage: number;
 };
 
-type AttendanceRow = {
-  tanggal: string;
-  status: string;
+type DashboardSummary = {
+  groupCount: number;
+  attendanceCount: number;
+  chartDays: ChartDay[];
 };
 
 const iconPaths: Record<string, string> = {
@@ -125,86 +126,23 @@ export default function DashboardPage() {
       setPageError("");
 
       try {
-        const [santriResponse, groupsResult] = await Promise.all([
-          fetch("/api/santri"),
-          supabase
-            .from("tb_kelompok")
-            .select("*", { count: "exact", head: true }),
+        const [students, summary] = await Promise.all([
+          apiRequest<Santri[]>("/api/santri", undefined, () =>
+            router.replace("/login"),
+          ),
+          apiRequest<DashboardSummary>("/api/dashboard", undefined, () =>
+            router.replace("/login"),
+          ),
         ]);
 
-        if (!santriResponse.ok) {
-          const errorBody: unknown = await santriResponse.json();
-          const message =
-            typeof errorBody === "object" &&
-            errorBody !== null &&
-            "error" in errorBody &&
-            typeof errorBody.error === "string"
-              ? errorBody.error
-              : "Gagal memuat data santri.";
-          throw new Error(message);
-        }
-
-        const students = (await santriResponse.json()) as Santri[];
         if (!isActive) {
           return;
         }
 
         setSantri(students);
-        if (groupsResult.error) {
-          console.error(groupsResult.error);
-          setGroupCount(null);
-          setPageError(groupsResult.error.message);
-        } else {
-          setGroupCount(groupsResult.count ?? 0);
-        }
-
-        if (students.length > 0) {
-          const { data: attendanceData, error: attendanceError, count } =
-            await supabase
-              .from("absensi")
-              .select("tanggal,status", { count: "exact" })
-              .in(
-                "santri_id",
-                students.map((student) => student.id),
-              );
-
-          if (!isActive) {
-            return;
-          }
-
-          if (attendanceError) {
-            console.error(attendanceError);
-            setAttendanceCount(null);
-            setPageError((current) =>
-              [current, attendanceError.message].filter(Boolean).join(" "),
-            );
-          } else {
-            setAttendanceCount(count ?? 0);
-            const byDate = new Map<string, { total: number; hadir: number }>();
-
-            for (const row of (attendanceData ?? []) as AttendanceRow[]) {
-              const daily = byDate.get(row.tanggal) ?? { total: 0, hadir: 0 };
-              daily.total += 1;
-              if (row.status.toLowerCase() === "hadir") {
-                daily.hadir += 1;
-              }
-              byDate.set(row.tanggal, daily);
-            }
-
-            setChartDays(
-              Array.from(byDate.entries())
-                .sort(([dateA], [dateB]) => dateA.localeCompare(dateB))
-                .slice(-7)
-                .map(([date, daily]) => ({
-                  date,
-                  percentage: Math.round((daily.hadir / daily.total) * 100),
-                })),
-            );
-          }
-        } else {
-          setAttendanceCount(0);
-          setChartDays([]);
-        }
+        setGroupCount(summary.groupCount);
+        setAttendanceCount(summary.attendanceCount);
+        setChartDays(summary.chartDays);
       } catch (error) {
         if (isActive) {
           console.error(error);
@@ -225,7 +163,7 @@ export default function DashboardPage() {
     return () => {
       isActive = false;
     };
-  }, [user]);
+  }, [user, router]);
 
   const totalIuran = useMemo(
     () => santri.reduce((sum, student) => sum + (student.iuran ?? 0), 0),

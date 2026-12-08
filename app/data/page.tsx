@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Layout from "@/app/components/Layout";
-import { supabase } from "@/lib/supabase";
+import { apiRequest } from "@/lib/api-client";
 
 type UserRole = "admin" | "ketua" | "bendahara" | "instruktur_putra" | "instruktur_putri";
 
@@ -79,14 +79,12 @@ export default function DataPage() {
       setIsLoading(true);
       setPageError("");
       try {
-        const res = await fetch("/api/santri");
-        if (!isActive) return;
-        if (!res.ok) {
-          const err = await res.json();
-          throw new Error(err.error || "Gagal memuat");
-        }
-        const data = (await res.json()) as Santri[];
-        setSantri(data);
+        const data = await apiRequest<Santri[]>(
+          "/api/santri",
+          undefined,
+          () => router.replace("/login"),
+        );
+        if (isActive) setSantri(data);
       } catch (e) {
         if (isActive) {
           setPageError(e instanceof Error ? e.message : "Gagal memuat");
@@ -98,7 +96,7 @@ export default function DataPage() {
     }
     void loadSantri();
     return () => { isActive = false; };
-  }, [role]);
+  }, [role, router]);
 
   const filteredSantri = useMemo(() => santri.filter((item) => {
     const matchesTingkat = !tingkatFilter || item.tingkat?.toLowerCase() === tingkatFilter;
@@ -109,25 +107,63 @@ export default function DataPage() {
   }), [santri, tingkatFilter, statusFilter, pembayaranFilter, search]);
 
   async function confirmPayment(id: number) {
-    const { error } = await supabase.from("santri").update({ pembayaran_dikonfirmasi: true }).eq("id", id);
-    if (error) { window.alert(error.message); return; }
-    setSantri((cur) => cur.map((it) => it.id === id ? { ...it, pembayaran_dikonfirmasi: true } : it));
-    setSelectedIds((cur) => cur.filter((sid) => sid !== id));
+    try {
+      await apiRequest<{ updated: number }>(
+        "/api/santri",
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: [id] }),
+        },
+        () => router.replace("/login"),
+      );
+      setSantri((current) =>
+        current.map((item) =>
+          item.id === id
+            ? { ...item, pembayaran_dikonfirmasi: true }
+            : item,
+        ),
+      );
+      setSelectedIds((current) => current.filter((selectedId) => selectedId !== id));
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Gagal mengonfirmasi pembayaran");
+    }
   }
 
   async function deleteSantri(item: Santri) {
     if (!window.confirm(`Hapus data santri ${item.nama_lengkap}?`)) return;
-    const { error } = await supabase.from("santri").delete().eq("id", item.id);
-    if (error) { window.alert(error.message); return; }
-    setSantri((cur) => cur.filter((s) => s.id !== item.id));
+    try {
+      await apiRequest<{ deleted: number }>(
+        "/api/santri",
+        {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: item.id }),
+        },
+        () => router.replace("/login"),
+      );
+      setSantri((current) => current.filter((student) => student.id !== item.id));
+      setSelectedIds((current) =>
+        current.filter((selectedId) => selectedId !== item.id),
+      );
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Gagal menghapus santri");
+    }
   }
 
   async function confirmSelectedPayments() {
     if (selectedIds.length === 0) return;
     setIsBulkUpdating(true);
     try {
-      const { error } = await supabase.from("santri").update({ pembayaran_dikonfirmasi: true }).in("id", selectedIds);
-      if (error) throw error;
+      await apiRequest<{ updated: number }>(
+        "/api/santri",
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: selectedIds }),
+        },
+        () => router.replace("/login"),
+      );
       setSantri((cur) => cur.map((it) => selectedIds.includes(it.id) ? { ...it, pembayaran_dikonfirmasi: true } : it));
       setSelectedIds([]);
     } catch (e) {

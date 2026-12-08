@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Layout from "@/app/components/Layout";
-import { supabase } from "@/lib/supabase";
+import { apiRequest } from "@/lib/api-client";
 
 const TANGGAL_LIBUR = ["2026-02-27", "2026-03-06", "2026-03-13"];
 
@@ -30,6 +30,17 @@ type AttendanceStatus = "" | "hadir" | "izin" | "sakit" | "alfa";
 type AttendanceDraft = {
   status: AttendanceStatus;
   keterangan: string;
+};
+
+type AttendanceRecord = {
+  santri_id: number;
+  status: AttendanceStatus;
+  keterangan: string | null;
+};
+
+type AttendanceResponse = {
+  santri: Santri[];
+  absensi: AttendanceRecord[];
 };
 
 function isUserRole(role: unknown): role is UserRole {
@@ -122,28 +133,16 @@ export default function AbsensiPage() {
       setPageError("");
 
       try {
-        const { data, error } = await supabase
-          .from("tb_kelompok")
-          .select("*");
-
+        const data = await apiRequest<Record<string, unknown>[]>(
+          "/api/kelompok",
+          undefined,
+          () => router.replace("/login"),
+        );
         if (!isActive) {
           return;
         }
 
-        if (error) {
-          console.error(error);
-          setPageError(error.message);
-          setKelompok([]);
-          return;
-        }
-
-        const allowedIds =
-          role === "instruktur_putra"
-            ? [1, 2]
-            : role === "instruktur_putri"
-              ? [3, 4]
-              : null;
-        const groups = ((data ?? []) as Record<string, unknown>[])
+        const groups = data
           .map((item) => {
             const id = getGroupId(item);
             if (id === null) {
@@ -158,15 +157,11 @@ export default function AbsensiPage() {
                 typeof rawName === "string" ? rawName : `Kelompok ${id}`,
             };
           })
-          .filter(
-            (item): item is Kelompok =>
-              item !== null && (!allowedIds || allowedIds.includes(item.id)),
-          );
+          .filter((item): item is Kelompok => item !== null);
 
         setKelompok(groups);
       } catch (error) {
         if (isActive) {
-          console.error(error);
           setPageError(
             error instanceof Error
               ? error.message
@@ -186,7 +181,7 @@ export default function AbsensiPage() {
     return () => {
       isActive = false;
     };
-  }, [role]);
+  }, [role, router]);
 
   useEffect(() => {
     if (!role || !selectedDate || !selectedGroup || isHoliday) {
@@ -215,42 +210,36 @@ export default function AbsensiPage() {
       setPageError("");
 
       try {
-        const response = await fetch("/api/santri");
-
+        const query = new URLSearchParams({
+          kelompok_id: String(groupId),
+          tanggal: selectedDate,
+        });
+        const result = await apiRequest<AttendanceResponse>(
+          `/api/absensi?${query.toString()}`,
+          undefined,
+          () => router.replace("/login"),
+        );
         if (!isActive) {
           return;
         }
 
-        if (!response.ok) {
-          const errorBody: unknown = await response.json();
-          const message =
-            typeof errorBody === "object" &&
-            errorBody !== null &&
-            "error" in errorBody &&
-            typeof errorBody.error === "string"
-              ? errorBody.error
-              : "Gagal memuat data santri.";
-          setPageError(message);
-          setSantri([]);
-          setAttendance({});
-          return;
-        }
-
-        const scopedStudents = (await response.json()) as Santri[];
-        const students = scopedStudents.filter(
-          (student) => student.id_kelompok === groupId,
-        );
+        const students = result.santri;
         const initialAttendance: Record<number, AttendanceDraft> = {};
 
         for (const student of students) {
           initialAttendance[student.id] = { status: "", keterangan: "" };
+        }
+        for (const record of result.absensi) {
+          initialAttendance[record.santri_id] = {
+            status: record.status,
+            keterangan: record.keterangan ?? "",
+          };
         }
 
         setSantri(students);
         setAttendance(initialAttendance);
       } catch (error) {
         if (isActive) {
-          console.error(error);
           setPageError(
             error instanceof Error ? error.message : "Gagal memuat santri.",
           );
@@ -269,7 +258,7 @@ export default function AbsensiPage() {
     return () => {
       isActive = false;
     };
-  }, [role, selectedDate, selectedGroup, isHoliday]);
+  }, [role, selectedDate, selectedGroup, isHoliday, router]);
 
   function updateAttendance(
     santriId: number,
@@ -298,32 +287,25 @@ export default function AbsensiPage() {
     setIsSaving(true);
 
     try {
-      const results = await Promise.all(
-        santri.map((student) => {
-          const draft = attendance[student.id];
-
-          return supabase.from("absensi").upsert(
-            {
-              santri_id: parseInt(String(student.id), 10),
-              tanggal: selectedDate,
-              status: draft.status,
-              keterangan: draft.keterangan,
-            },
-            { onConflict: "santri_id,tanggal" },
-          );
-        }),
+      await apiRequest<{ saved: number }>(
+        "/api/absensi",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            kelompok_id: Number(selectedGroup),
+            tanggal: selectedDate,
+            records: santri.map((student) => ({
+              santri_id: student.id,
+              status: attendance[student.id].status,
+              keterangan: attendance[student.id].keterangan,
+            })),
+          }),
+        },
+        () => router.replace("/login"),
       );
-
-      const failedResult = results.find((result) => result.error);
-      if (failedResult?.error) {
-        console.error(failedResult.error);
-        window.alert(failedResult.error.message);
-        return;
-      }
-
       window.alert("Absensi berhasil disimpan");
     } catch (error) {
-      console.error(error);
       window.alert(
         error instanceof Error ? error.message : "Gagal menyimpan absensi.",
       );

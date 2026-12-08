@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Layout from "@/app/components/Layout";
-import { supabase } from "@/lib/supabase";
+import { apiRequest } from "@/lib/api-client";
 
 type FormValues = {
   nama_lengkap: string;
@@ -120,19 +120,23 @@ export default function DaftarPage() {
     let isActive = true;
 
     async function loadKelompok() {
-      const { data, error } = await supabase.from("tb_kelompok").select("*");
-
-      if (!isActive) {
-        return;
+      try {
+        const data = await apiRequest<Kelompok[]>(
+          "/api/kelompok",
+          undefined,
+          () => router.replace("/login"),
+        );
+        if (isActive) {
+          setKelompok(data);
+          setKelompokError("");
+        }
+      } catch (error) {
+        if (isActive) {
+          setKelompokError(
+            error instanceof Error ? error.message : "Gagal memuat kelompok",
+          );
+        }
       }
-
-      if (error) {
-        console.error(error);
-        setKelompokError(error.message);
-        return;
-      }
-
-      setKelompok(data ?? []);
     }
 
     void loadKelompok();
@@ -140,7 +144,7 @@ export default function DaftarPage() {
     return () => {
       isActive = false;
     };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, router]);
 
   useEffect(() => {
     let isActive = true;
@@ -185,23 +189,25 @@ export default function DaftarPage() {
     setIsSubmitting(true);
 
     try {
-      const { error } = await supabase.from("santri").insert({
-        nama_lengkap: form.nama_lengkap,
-        tempat_lahir: form.tempat_lahir,
-        tanggal_lahir: form.tanggal_lahir,
-        asal_sekolah: form.asal_sekolah,
-        tingkat: form.tingkat,
-        kelas: form.kelas,
-        jk: form.jk,
-        status_anak: form.status_anak,
-        id_kelompok: parseInt(form.id_kelompok, 10),
-        iuran,
-      });
-
-      if (error) {
-        window.alert(error.message);
-        return;
-      }
+      await apiRequest<unknown>(
+        "/api/santri",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            nama_lengkap: form.nama_lengkap,
+            tempat_lahir: form.tempat_lahir,
+            tanggal_lahir: form.tanggal_lahir,
+            asal_sekolah: form.asal_sekolah,
+            tingkat: form.tingkat,
+            kelas: form.kelas,
+            jk: form.jk,
+            status_anak: form.status_anak,
+            id_kelompok: parseInt(form.id_kelompok, 10),
+          }),
+        },
+        () => router.replace("/login"),
+      );
 
       window.alert("Santri berhasil didaftarkan");
       setForm(initialForm);

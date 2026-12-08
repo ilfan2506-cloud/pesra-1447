@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Layout from "@/app/components/Layout";
-import { supabase } from "@/lib/supabase";
+import { apiRequest } from "@/lib/api-client";
 
 const TANGGAL_LIBUR = ["2026-02-27", "2026-03-06", "2026-03-13"];
 const DEFAULT_TANGGAL_MULAI = "2026-02-23";
@@ -30,6 +30,11 @@ type Santri = {
 type Absensi = {
   santri_id: number;
   status: string;
+};
+
+type ProgressResponse = {
+  santri: Santri[];
+  absensi: Absensi[];
 };
 
 type SantriProgress = {
@@ -223,28 +228,16 @@ export default function AbsensiProgressPage() {
       setPageError("");
 
       try {
-        const { data, error } = await supabase
-          .from("tb_kelompok")
-          .select("*");
-
+        const data = await apiRequest<Record<string, unknown>[]>(
+          "/api/kelompok",
+          undefined,
+          () => router.replace("/login"),
+        );
         if (!isActive) {
           return;
         }
 
-        if (error) {
-          console.error(error);
-          setPageError(error.message);
-          setKelompok([]);
-          return;
-        }
-
-        const allowedIds =
-          role === "instruktur_putra"
-            ? [1, 2]
-            : role === "instruktur_putri"
-              ? [3, 4]
-              : null;
-        const groups = ((data ?? []) as Record<string, unknown>[])
+        const groups = data
           .map((item) => {
             const id = getGroupId(item);
             if (id === null) {
@@ -259,15 +252,11 @@ export default function AbsensiProgressPage() {
                 typeof rawName === "string" ? rawName : `Kelompok ${id}`,
             };
           })
-          .filter(
-            (item): item is Kelompok =>
-              item !== null && (!allowedIds || allowedIds.includes(item.id)),
-          );
+          .filter((item): item is Kelompok => item !== null);
 
         setKelompok(groups);
       } catch (error) {
         if (isActive) {
-          console.error(error);
           setPageError(
             error instanceof Error
               ? error.message
@@ -287,7 +276,7 @@ export default function AbsensiProgressPage() {
     return () => {
       isActive = false;
     };
-  }, [role]);
+  }, [role, router]);
 
   useEffect(() => {
     if (!role || !selectedGroup || !isDateRangeValid) {
@@ -317,63 +306,25 @@ export default function AbsensiProgressPage() {
       setPageError("");
 
       try {
-        const santriResponse = await fetch("/api/santri");
-
-        if (!isActive) {
-          return;
-        }
-
-        if (!santriResponse.ok) {
-          const errorBody: unknown = await santriResponse.json();
-          const message =
-            typeof errorBody === "object" &&
-            errorBody !== null &&
-            "error" in errorBody &&
-            typeof errorBody.error === "string"
-              ? errorBody.error
-              : "Gagal memuat data santri.";
-          setPageError(message);
-          setSantri([]);
-          setAbsensi([]);
-          return;
-        }
-
-        const scopedSantri = (await santriResponse.json()) as Santri[];
-        const students = scopedSantri.filter(
-          (student) => student.id_kelompok === groupId,
+        const query = new URLSearchParams({
+          kelompok_id: String(groupId),
+          tanggal_mulai: tanggalMulai,
+          tanggal_selesai: tanggalSelesai,
+        });
+        const result = await apiRequest<ProgressResponse>(
+          `/api/absensi?${query.toString()}`,
+          undefined,
+          () => router.replace("/login"),
         );
-        setSantri(students);
-
-        if (students.length === 0) {
-          setAbsensi([]);
-          setHasLoadedProgress(true);
-          return;
-        }
-
-        const studentIds = students.map((student) => student.id);
-        const { data: attendanceData, error: attendanceError } = await supabase
-          .from("absensi")
-          .select("*, santri(nama_lengkap)")
-          .gte("tanggal", tanggalMulai)
-          .lte("tanggal", tanggalSelesai)
-          .in("santri_id", studentIds);
-
         if (!isActive) {
           return;
         }
 
-        if (attendanceError) {
-          console.error(attendanceError);
-          setPageError(attendanceError.message);
-          setAbsensi([]);
-          return;
-        }
-
-        setAbsensi((attendanceData ?? []) as Absensi[]);
+        setSantri(result.santri);
+        setAbsensi(result.absensi);
         setHasLoadedProgress(true);
       } catch (error) {
         if (isActive) {
-          console.error(error);
           setPageError(
             error instanceof Error
               ? error.message
@@ -394,7 +345,14 @@ export default function AbsensiProgressPage() {
     return () => {
       isActive = false;
     };
-  }, [role, selectedGroup, tanggalMulai, tanggalSelesai, isDateRangeValid]);
+  }, [
+    role,
+    selectedGroup,
+    tanggalMulai,
+    tanggalSelesai,
+    isDateRangeValid,
+    router,
+  ]);
 
   if (!role) {
     return null;
