@@ -215,11 +215,7 @@ export default function AbsensiPage() {
       setPageError("");
 
       try {
-        const response = await fetch("/api/santri", {
-          headers: {
-            "x-username": localStorage.getItem("username") ?? "",
-          },
-        });
+        const response = await fetch("/api/santri");
 
         if (!isActive) {
           return;

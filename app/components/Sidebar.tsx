@@ -186,12 +186,26 @@ export default function Sidebar({ role }: SidebarProps) {
   const router = useRouter();
   const { isCollapsed, toggleSidebar } = useSidebar();
 
-  function logout() {
-    localStorage.removeItem("user");
-    localStorage.removeItem("pesra_user");
-    localStorage.removeItem("role");
-    localStorage.removeItem("username");
-    router.replace("/login");
+  async function logout() {
+    try {
+      const response = await fetch("/api/logout", { method: "POST" });
+
+      if (!response.ok) {
+        throw new Error("Gagal mengakhiri sesi. Silakan coba kembali.");
+      }
+
+      localStorage.removeItem("user");
+      localStorage.removeItem("pesra_user");
+      localStorage.removeItem("role");
+      localStorage.removeItem("username");
+      router.replace("/login");
+    } catch (error) {
+      window.alert(
+        error instanceof Error
+          ? error.message
+          : "Gagal mengakhiri sesi. Silakan coba kembali.",
+      );
+    }
   }
 
   function isActive(href: string) {

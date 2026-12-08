@@ -79,11 +79,7 @@ export default function DataPage() {
       setIsLoading(true);
       setPageError("");
       try {
-        const res = await fetch("/api/santri", {
-        headers: {
-          "x-username": localStorage.getItem("username") ?? "",
-        },
-        });
+        const res = await fetch("/api/santri");
         if (!isActive) return;
         if (!res.ok) {
           const err = await res.json();

@@ -1,28 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { verifySession } from '@/lib/session'
 import { supabaseServer } from '@/lib/supabaseServer'
 
 export async function GET(req: NextRequest) {
-  const username = req.headers.get('x-username')?.trim()
+  let session
 
-  if (!username) {
+  try {
+    session = verifySession(req.cookies.get('pesra_session')?.value)
+  } catch (error) {
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : 'Gagal memverifikasi session',
+      },
+      { status: 500 },
+    )
+  }
+
+  if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const { data: userData, error: userError } = await supabaseServer
-    .from('users')
-    .select('role')
-    .eq('username', username)
-    .maybeSingle()
-
-  if (userError) {
-    return NextResponse.json({ error: userError.message }, { status: 500 })
-  }
-
-  if (!userData) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  }
-
-  const role = userData.role
+  const role = session.role
 
   let query = supabaseServer
     .from('santri')

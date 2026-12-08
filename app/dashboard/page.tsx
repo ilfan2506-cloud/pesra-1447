@@ -126,11 +126,7 @@ export default function DashboardPage() {
 
       try {
         const [santriResponse, groupsResult] = await Promise.all([
-          fetch("/api/santri", {
-            headers: {
-              "x-username": localStorage.getItem("username") ?? "",
-            },
-          }),
+          fetch("/api/santri"),
           supabase
             .from("tb_kelompok")
             .select("*", { count: "exact", head: true }),
