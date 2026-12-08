@@ -88,6 +88,7 @@ const navigation = [
   { href: "/data", label: "Data Santri", icon: "▤" },
   { href: "/absensi", label: "Absensi", icon: "✓" },
   { href: "/absensi/progres", label: "Progres", icon: "◫" },
+  { href: "/pengaturan", label: "Pengaturan", icon: "⚙" },
 ];
 
 function NavigationLink({
@@ -185,6 +186,9 @@ export default function Sidebar({ role }: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { isCollapsed, toggleSidebar } = useSidebar();
+  const visibleNavigation = navigation.filter(
+    (item) => item.href !== "/pengaturan" || role === "admin",
+  );
 
   async function logout() {
     try {
@@ -254,7 +258,7 @@ export default function Sidebar({ role }: SidebarProps) {
         </div>
 
         <nav aria-label="Navigasi utama" className="flex flex-col gap-1.5">
-          {navigation.map((item) => (
+          {visibleNavigation.map((item) => (
             <NavigationLink
               active={isActive(item.href)}
               href={item.href}
@@ -295,7 +299,7 @@ export default function Sidebar({ role }: SidebarProps) {
         aria-label="Navigasi mobile"
         className="fixed inset-x-0 bottom-0 z-40 flex border-t border-emerald-100 bg-white/95 px-1 pb-[env(safe-area-inset-bottom)] pt-1 shadow-[0_-8px_24px_rgba(6,78,59,0.08)] backdrop-blur-xl md:hidden"
       >
-        {navigation.map((item) => (
+        {visibleNavigation.map((item) => (
           <NavigationLink
             active={isActive(item.href)}
             compact
