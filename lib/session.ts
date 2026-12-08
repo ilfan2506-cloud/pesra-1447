@@ -27,7 +27,9 @@ export function getUserKelompokId(value: unknown): number | null {
     return null;
   }
   const record = value as Record<string, unknown>;
-  return normalizeKelompokId(record.kelompok_id ?? record.id_kelompok);
+  return "kelompok_id" in record
+    ? normalizeKelompokId(record.kelompok_id)
+    : normalizeKelompokId(record.id_kelompok);
 }
 
 type SessionEnvelope = {

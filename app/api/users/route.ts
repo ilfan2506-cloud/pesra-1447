@@ -17,20 +17,6 @@ function parseUserId(value: unknown): string | number | null {
   return null;
 }
 
-function getGroupUpdate(
-  value: Record<string, unknown>,
-  kelompokId: number,
-): Record<string, number> | null {
-  const update: Record<string, number> = {};
-  if ("kelompok_id" in value) {
-    update.kelompok_id = kelompokId;
-  }
-  if ("id_kelompok" in value) {
-    update.id_kelompok = kelompokId;
-  }
-  return Object.keys(update).length > 0 ? update : null;
-}
-
 function isInstructor(role: unknown): role is string {
   return typeof role === "string" && role.startsWith("instruktur");
 }
@@ -58,7 +44,7 @@ export async function GET(request: NextRequest) {
 
   const { data, error } = await supabaseServer
     .from("users")
-    .select("*")
+    .select("id, username, role, kelompok_id")
     .order("username", { ascending: true });
 
   if (error) {
@@ -160,7 +146,7 @@ export async function PUT(request: NextRequest) {
 
   const { data: accounts, error: accountsError } = await supabaseServer
     .from("users")
-    .select("*");
+    .select("id, role, kelompok_id");
   if (accountsError) {
     return NextResponse.json({ error: accountsError.message }, { status: 500 });
   }
@@ -172,14 +158,6 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json(
       { error: "Akun instruktur tidak ditemukan" },
       { status: 404 },
-    );
-  }
-
-  const targetGroupUpdate = getGroupUpdate(targetAccount, targetKelompokId);
-  if (!targetGroupUpdate) {
-    return NextResponse.json(
-      { error: "Kolom kelompok pada akun belum tersedia" },
-      { status: 500 },
     );
   }
 
@@ -213,12 +191,6 @@ export async function PUT(request: NextRequest) {
   }
 
   const occupant = payload.swapWithExisting === true ? occupants[0] : undefined;
-  if (occupant && currentKelompokId === null) {
-    return NextResponse.json(
-      { error: "Instruktur belum memiliki kelompok untuk ditukar" },
-      { status: 400 },
-    );
-  }
   if (
     occupant &&
     currentKelompokId === targetKelompokId
@@ -228,20 +200,10 @@ export async function PUT(request: NextRequest) {
       { status: 400 },
     );
   }
-  const occupantGroupUpdate =
-    occupant && currentKelompokId !== null
-      ? getGroupUpdate(occupant, currentKelompokId)
-      : null;
-  if (occupant && !occupantGroupUpdate) {
-    return NextResponse.json(
-      { error: "Kolom kelompok pada akun instruktur tidak tersedia" },
-      { status: 500 },
-    );
-  }
 
   const { error: updateTargetError } = await supabaseServer
     .from("users")
-    .update(targetGroupUpdate)
+    .update({ kelompok_id: targetKelompokId })
     .eq("id", userId);
   if (updateTargetError) {
     return NextResponse.json(
@@ -250,24 +212,15 @@ export async function PUT(request: NextRequest) {
     );
   }
 
-  if (occupant && currentKelompokId !== null && occupantGroupUpdate) {
+  if (occupant) {
     const { error: swapError } = await supabaseServer
       .from("users")
-      .update(occupantGroupUpdate)
+      .update({ kelompok_id: currentKelompokId })
       .eq("id", occupant.id);
     if (swapError) {
-      const rollbackUpdate = getGroupUpdate(targetAccount, currentKelompokId);
-      if (!rollbackUpdate) {
-        return NextResponse.json(
-          {
-            error: `${swapError.message}; rollback gagal: kolom kelompok tidak tersedia`,
-          },
-          { status: 500 },
-        );
-      }
       const { error: rollbackError } = await supabaseServer
         .from("users")
-        .update(rollbackUpdate)
+        .update({ kelompok_id: currentKelompokId })
         .eq("id", userId);
       return NextResponse.json(
         {

@@ -4,7 +4,6 @@ import {
   canAccessGroup,
   getAllowedGroupIds,
 } from "@/lib/api-auth";
-import { getUserKelompokId } from "@/lib/session";
 import { supabaseServer } from "@/lib/supabaseServer";
 
 const STATUSES_ANAK = [
@@ -199,9 +198,15 @@ export async function PUT(request: NextRequest) {
       { status: 404 },
     );
   }
+  const studentGroupId = parseId(student.id_kelompok ?? student.kelompok_id);
   if (
     isInstructor &&
-    getUserKelompokId(student) !== auth.session.kelompok_id
+    (!studentGroupId ||
+      !canAccessGroup(
+        auth.session.role,
+        studentGroupId,
+        auth.session.kelompok_id,
+      ))
   ) {
     return NextResponse.json(
       { error: "Anda hanya dapat mengedit santri di kelompok Anda sendiri" },

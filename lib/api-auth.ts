@@ -82,6 +82,10 @@ export function getAllowedGroupIds(
     case "ketua":
     case "bendahara":
       return null;
+    case "instruktur_putra":
+      return kelompokId === null ? [1, 2] : [kelompokId];
+    case "instruktur_putri":
+      return kelompokId === null ? [3, 4] : [kelompokId];
     default:
       return role.startsWith("instruktur")
         ? kelompokId === null
